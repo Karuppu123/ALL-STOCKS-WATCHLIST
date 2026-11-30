@@ -52,7 +52,7 @@ def fetch_nse_stocks_from_github() -> list:
     return []
 
 def fetch_single_quote(symbol: str):
-    """Fetches live NSE price directly from Yahoo Chart API without heavy yfinance."""
+    """Fetches live NSE price directly from Yahoo Chart API without yfinance."""
     url = f"https://yahoo.com{symbol}.NS?interval=1d&range=2d"
     headers = {"User-Agent": "Mozilla/5.0"}
     try:
