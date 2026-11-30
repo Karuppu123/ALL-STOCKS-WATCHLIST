@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>All Stocks Live Watchlist</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #121212; color: #e0e0e0; }
+    header { position: sticky; top: 0; background: #1c1c1c; padding: 10px 12px; border-bottom: 1px solid #2e2e2e; z-index: 10; }
+    .top-bar { display: flex; gap: 8px; margin-bottom: 8px; }
+    input { flex: 1; padding: 9px 12px; background: #262626; border: 1px solid #3c3c3c; color: #fff; border-radius: 6px; font-size: 14px; }
+    button { padding: 9px 14px; background: #4184f3; color: #fff; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    .meta { display: flex; justify-content: space-between; font-size: 12px; color: #9e9e9e; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 11px 14px; border-bottom: 1px solid #1e1e1e; font-size: 14px; }
+    .row:hover { background: #1a1a1a; }
+    .note { background: #263547; color: #90cdf4; font-size: 11px; padding: 2px 6px; border-radius: 4px; margin-left: 6px; }
+    .right { display: flex; align-items: center; gap: 12px; }
+    .green { color: #4caf50; } .red { color: #ef5350; }
+    .del-btn { background: transparent; color: #777; padding: 2px 6px; font-size: 13px; }
+    .del-btn:hover { color: #ef5350; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="top-bar">
+      <input id="search" placeholder="Search or add stock (e.g. RELIANCE, JIOFIN)..." oninput="filterList()" />
+      <button onclick="addNewStock()">+ Add</button>
+    </div>
+    <div class="meta">
+      <span id="count">All Stocks (0)</span>
+      <span id="live-status" style="color:#4caf50;">● Connecting...</span>
+    </div>
+  </header>
+
+  <div id="list">Loading watchlist...</div>
+
+  <script>
+    let watchlist = [];
+
+    async function init() {
+      const res = await fetch('/api/watchlist');
+      watchlist = await res.json();
+      renderList();
+      refreshAllPrices();
+      setInterval(refreshAllPrices, 6000);
+    }
+
+    function renderList() {
+      document.getElementById('count').innerText = `All Stocks (${watchlist.length})`;
+      document.getElementById('list').innerHTML = watchlist.map(item => `
+        <div class="row" id="r-${item.symbol}">
+          <div onclick="editNote('${item.symbol}')" style="cursor:pointer; flex:1;">
+            <strong>${item.symbol}</strong>
+            <span id="n-${item.symbol}">${item.note ? `<span class="note">${item.note}</span>` : ''}</span>
+          </div>
+          <div class="right">
+            <span id="p-${item.symbol}">--</span>
+            <button class="del-btn" onclick="removeStock('${item.symbol}')">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function refreshAllPrices() {
+      const batchSize = 500;
+      const tasks = [];
+      for (let i = 0; i < watchlist.length; i += batchSize) {
+        const chunk = watchlist.slice(i, i + batchSize).map(s => s.symbol).join(',');
+        tasks.push(
+          fetch(`/api/quotes?symbols=${chunk}`)
+            .then(r => r.json())
+            .then(quotes => {
+              for (const [sym, q] of Object.entries(quotes)) {
+                const el = document.getElementById(`p-${sym}`);
+                if (el) {
+                  el.className = q.chg >= 0 ? 'green' : 'red';
+                  el.innerText = `₹${q.ltp} (${q.chg}%)`;
+                }
+              }
+            })
+        );
+      }
+      await Promise.allSettled(tasks);
+      document.getElementById('live-status').innerText = '● LIVE';
+    }
+
+    async function addNewStock() {
+      const input = document.getElementById('search');
+      const sym = input.value.trim().toUpperCase();
+      if (!sym) return;
+      if (!watchlist.some(s => s.symbol === sym)) {
+        watchlist.unshift({ symbol: sym, note: '' });
+        input.value = '';
+        renderList();
+        refreshAllPrices();
+        await fetch('/api/watchlist/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol: sym, note: '' })
+        });
+      }
+    }
+
+    async function editNote(symbol) {
+      const existing = watchlist.find(s => s.symbol === symbol)?.note || '';
+      const note = prompt(`Note for ${symbol} (e.g., buy, ok, target):`, existing);
+      if (note === null) return;
+      const item = watchlist.find(s => s.symbol === symbol);
+      if (item) item.note = note;
+      document.getElementById(`n-${symbol}`).innerHTML = note ? `<span class="note">${note}</span>` : '';
+      await fetch('/api/watchlist/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol, note })
+      });
+    }
+
+    async function removeStock(symbol) {
+      watchlist = watchlist.filter(s => s.symbol !== symbol);
+      renderList();
+      await fetch('/api/watchlist/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol })
+      });
+    }
+
+    function filterList() {
+      const q = document.getElementById('search').value.trim().toUpperCase();
+      for (const item of watchlist) {
+        const row = document.getElementById(`r-${item.symbol}`);
+        if (row) row.style.display = item.symbol.includes(q) ? 'flex' : 'none';
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
